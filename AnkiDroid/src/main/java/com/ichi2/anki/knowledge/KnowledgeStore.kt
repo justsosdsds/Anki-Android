@@ -164,7 +164,7 @@ class KnowledgeStore(
                 arrayOf(topicId.toString()),
                 null,
                 null,
-                "added_at DESC",
+                "added_at DESC, id DESC",
             ).use { cursor ->
                 while (cursor.moveToNext()) {
                     result.add(
@@ -180,6 +180,28 @@ class KnowledgeStore(
             }
         return result
     }
+
+    internal fun addImportedParts(topicId: Long, parts: List<KnowledgeEpubImporter.Part>): Long {
+        require(parts.isNotEmpty())
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            var firstId = -1L
+            // Reverse insertion retains spine order in the descending library listing.
+            for (part in parts.asReversed()) {
+                firstId = add(topicId, part.name, part.format, part.content)
+                check(firstId > 0) { "无法保存导入资料" }
+            }
+            db.setTransactionSuccessful()
+            return firstId
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    internal fun docFormat(id: Long): String? =
+        readableDatabase.query("docs", arrayOf("format"), "id = ?", arrayOf(id.toString()), null, null, null)
+            .use { if (it.moveToFirst()) it.getString(0) else null }
 
     fun get(id: Long): KnowledgeDoc? {
         readableDatabase
@@ -280,3 +302,4 @@ class KnowledgeStore(
         const val DB_VERSION = 2
     }
 }
+

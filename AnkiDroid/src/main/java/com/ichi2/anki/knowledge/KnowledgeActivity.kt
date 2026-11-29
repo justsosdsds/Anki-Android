@@ -4,6 +4,7 @@ package com.ichi2.anki.knowledge
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
+import android.database.sqlite.SQLiteException
 import android.os.Bundle
 import android.view.ActionMode
 import android.view.Menu
@@ -133,7 +134,7 @@ class KnowledgeActivity : AnkiActivity() {
         val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()?.trim()
         if (text.isNullOrEmpty()) return
         val lastId = prefs.getLong(KEY_LAST_DOC, -1L)
-        val doc = if (lastId > 0) store.get(lastId) else null
+        val doc = if (lastId > 0) readDocSafely(lastId) else null
         if (doc == null) {
             Toast.makeText(this, "先在增量阅读里打开一篇文章", Toast.LENGTH_SHORT).show()
             return
@@ -198,11 +199,24 @@ class KnowledgeActivity : AnkiActivity() {
             }
     }
 
+    private fun readDocSafely(id: Long): KnowledgeDoc? {
+        return try {
+            if (store.docFormat(id)?.equals("epub", ignoreCase = true) == true) {
+                Toast.makeText(this, "旧版 EPUB 未正确解析，请返回资料库重新导入原文件", Toast.LENGTH_LONG).show()
+                null
+            } else {
+                store.get(id)
+            }
+        } catch (error: SQLiteException) {
+            Toast.makeText(this, "无法打开资料，正文可能过大或已损坏，请分章重新导入", Toast.LENGTH_LONG).show()
+            null
+        }
+    }
+
     private fun openRequestedDoc() {
         val id = if (docId > 0) docId else prefs.getLong(KEY_LAST_DOC, -1L)
-        val doc = if (id > 0) store.get(id) else null
+        val doc = if (id > 0) readDocSafely(id) else null
         if (doc == null) {
-            Toast.makeText(this, "文章不存在", Toast.LENGTH_SHORT).show()
             finish()
             return
         }
@@ -221,7 +235,7 @@ class KnowledgeActivity : AnkiActivity() {
     }
 
     private fun renameDoc() {
-        val doc = store.get(docId) ?: return
+        val doc = readDocSafely(docId) ?: return
         val input = android.widget.EditText(this).apply {
             setText(doc.name)
             setSelection(doc.name.length)
@@ -372,3 +386,4 @@ class KnowledgeActivity : AnkiActivity() {
         private const val KEY_ZOOM = "text_zoom"
     }
 }
+

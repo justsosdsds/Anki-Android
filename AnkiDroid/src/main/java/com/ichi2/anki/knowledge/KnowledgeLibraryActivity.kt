@@ -5,6 +5,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
 import android.provider.OpenableColumns
+import android.widget.Toast
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -71,6 +77,7 @@ class KnowledgeLibraryActivity : AnkiActivity() {
     private val docsByTopic = mutableStateOf<Map<Long, List<KnowledgeDocMeta>>>(emptyMap())
     private val expanded = mutableStateOf<Set<Long>>(emptySet())
     private val showNewTopicState = mutableStateOf(false)
+    private val importing = mutableStateOf(false)
     private val pendingImport = mutableStateOf<Uri?>(null)
     private val moveDocState = mutableStateOf<KnowledgeDocMeta?>(null)
 
@@ -136,23 +143,38 @@ class KnowledgeLibraryActivity : AnkiActivity() {
         startActivity(Intent(this, KnowledgeActivity::class.java).putExtra(KnowledgeActivity.EXTRA_DOC_ID, id))
     }
 
-    private fun importTo(
-        uri: Uri,
-        topicId: Long,
-    ) {
-        val name = queryDisplayName(uri) ?: "document.md"
-        val text =
-            runCatching {
-                contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
-            }.getOrNull()
+    private fun importTo(uri: Uri, topicId: Long) {
+        if (importing.value) return
+        importing.value = true
         pendingImport.value = null
-        if (text.isNullOrBlank()) return
-        val format = name.substringAfterLast('.', "").lowercase().ifEmpty { "txt" }
-        val id = store.add(topicId, name, format, text)
-        if (id > 0) {
-            expanded.value = expanded.value + topicId
-            reload()
-            openDoc(id)
+        lifecycleScope.launch {
+            try {
+                val id = withContext(Dispatchers.IO) {
+                    val mime = contentResolver.getType(uri)
+                    val name = queryDisplayName(uri) ?: if (mime == "application/epub+zip") "document.epub" else "document.txt"
+                    val format = name.substringAfterLast('.', "").lowercase()
+                    val parts = requireNotNull(contentResolver.openInputStream(uri)) { "无法读取文件" }.use { input ->
+                        if (format == "epub" || mime == "application/epub+zip") {
+                            KnowledgeEpubImporter.read(input, cacheDir, name)
+                        } else {
+                            require(format in setOf("txt", "md", "markdown", "html", "htm")) { "暂不支持此文件类型" }
+                            val content = KnowledgeEpubImporter.readText(input)
+                            require(content.isNotBlank()) { "文档没有正文" }
+                            listOf(KnowledgeEpubImporter.Part(name, format, content))
+                        }
+                    }
+                    store.addImportedParts(topicId, parts)
+                }
+                expanded.value = expanded.value + topicId
+                reload()
+                openDoc(id)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Toast.makeText(this@KnowledgeLibraryActivity, "导入失败：${error.message ?: "文件损坏或无法读取"}", Toast.LENGTH_LONG).show()
+            } finally {
+                importing.value = false
+            }
         }
     }
 
@@ -186,8 +208,8 @@ class KnowledgeLibraryActivity : AnkiActivity() {
                         }
                     },
                     actions = {
-                        TextButton(onClick = { openDocument.launch(arrayOf("*/*")) }) {
-                            Text("导入")
+                        TextButton(enabled = !importing.value, onClick = { openDocument.launch(arrayOf("*/*")) }) {
+                            Text(if (importing.value) "导入中…" else "导入")
                         }
                         TextButton(onClick = { showNewTopicState.value = true }) {
                             Text("新建")
@@ -533,3 +555,4 @@ class KnowledgeLibraryActivity : AnkiActivity() {
     private fun formatDate(ms: Long): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(ms))
 }
+
