@@ -19,10 +19,10 @@ jobs:
           java-version: '21'
       - uses: gradle/actions/setup-gradle@3f5f9adaf7d9fecd50b5935e54106014257a94e6
       - name: Build debug APK
-        run: ./gradlew :AnkiDroid:assembleFullDebug --no-daemon --console=plain
+        run: ./gradlew :AnkiDroid:assembleFullDebug -PabiFilter=arm64-v8a --no-daemon --console=plain
       - name: Upload APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a
         with:
-          name: KnowledgeOS-debug-apk
-          path: AnkiDroid/build/outputs/apk/full/debug/*.apk
+          name: KnowledgeOS-arm64-v8a
+          path: AnkiDroid/build/outputs/apk/full/debug/*arm64-v8a*.apk
           if-no-files-found: error
