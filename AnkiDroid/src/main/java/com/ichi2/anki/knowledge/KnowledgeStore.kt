@@ -6,6 +6,7 @@ import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import org.json.JSONArray
+import java.time.LocalDate
 
 data class KnowledgeTopic(
     val id: Long,
@@ -54,7 +55,16 @@ class KnowledgeStore(
                 content TEXT NOT NULL,
                 scroll INTEGER NOT NULL DEFAULT 0,
                 added_at INTEGER NOT NULL,
-                highlights TEXT NOT NULL DEFAULT '[]'
+                highlights TEXT NOT NULL DEFAULT '[]',
+                priority INTEGER NOT NULL DEFAULT 50,
+                due_day INTEGER NOT NULL DEFAULT 0,
+                interval_days REAL NOT NULL DEFAULT 1.0,
+                a_factor REAL NOT NULL DEFAULT 2.0,
+                seen_count INTEGER NOT NULL DEFAULT 0,
+                extract_count INTEGER NOT NULL DEFAULT 0,
+                postpone_count INTEGER NOT NULL DEFAULT 0,
+                reading_status TEXT NOT NULL DEFAULT 'active',
+                answered_day INTEGER
             )
             """.trimIndent(),
         )
@@ -76,6 +86,20 @@ class KnowledgeStore(
                 """.trimIndent(),
             )
             db.execSQL("ALTER TABLE docs ADD COLUMN topic_id INTEGER NOT NULL DEFAULT 0")
+        }
+        if (oldVersion < 3) {
+            listOf(
+                "priority INTEGER NOT NULL DEFAULT 50",
+                "due_day INTEGER NOT NULL DEFAULT 0",
+                "interval_days REAL NOT NULL DEFAULT 1.0",
+                "a_factor REAL NOT NULL DEFAULT 2.0",
+                "seen_count INTEGER NOT NULL DEFAULT 0",
+                "extract_count INTEGER NOT NULL DEFAULT 0",
+                "postpone_count INTEGER NOT NULL DEFAULT 0",
+                "reading_status TEXT NOT NULL DEFAULT 'active'",
+                "answered_day INTEGER",
+            ).forEach { db.execSQL("ALTER TABLE docs ADD COLUMN $it") }
+            db.execSQL("UPDATE docs SET due_day = ?", arrayOf<Any>(LocalDate.now().toEpochDay()))
         }
     }
 
@@ -151,6 +175,7 @@ class KnowledgeStore(
                 put("format", format)
                 put("content", content)
                 put("added_at", System.currentTimeMillis())
+                put("due_day", LocalDate.now().toEpochDay())
             },
         )
 
@@ -275,8 +300,83 @@ class KnowledgeStore(
         writableDatabase.execSQL("UPDATE docs SET topic_id = ? WHERE id = ?", arrayOf<Any>(topicId, id))
     }
 
+    internal fun readingTasks(): List<ReadingTask> {
+        val result = mutableListOf<ReadingTask>()
+        readableDatabase.rawQuery(
+            "SELECT id, name, priority, due_day, interval_days, a_factor, seen_count, extract_count, postpone_count, reading_status, answered_day FROM docs",
+            null,
+        ).use { cursor ->
+            while (cursor.moveToNext()) {
+                result.add(
+                    ReadingTask(
+                        cursor.getLong(0), cursor.getString(1), cursor.getInt(2), cursor.getLong(3),
+                        cursor.getDouble(4), cursor.getDouble(5), cursor.getInt(6), cursor.getInt(7),
+                        cursor.getInt(8), cursor.getString(9),
+                        if (cursor.isNull(10)) null else cursor.getLong(10),
+                    ),
+                )
+            }
+        }
+        return result
+    }
+
+    internal fun readingTask(id: Long): ReadingTask? = readingTasks().firstOrNull { it.id == id }
+
+    internal fun setReadingPriority(id: Long, priority: Int) {
+        writableDatabase.execSQL("UPDATE docs SET priority = ? WHERE id = ?", arrayOf<Any>(priority.coerceIn(0, 100), id))
+    }
+
+    private fun saveReadingTask(db: SQLiteDatabase, task: ReadingTask) {
+        db.update(
+            "docs",
+            ContentValues().apply {
+                put("priority", task.priority)
+                put("due_day", task.dueDay)
+                put("interval_days", task.interval)
+                put("a_factor", task.factor)
+                put("seen_count", task.seen)
+                put("extract_count", task.extracts)
+                put("postpone_count", task.postpones)
+                put("reading_status", task.status)
+                if (task.answeredDay == null) putNull("answered_day") else put("answered_day", task.answeredDay)
+            },
+            "id = ?",
+            arrayOf(task.id.toString()),
+        )
+    }
+
+    internal fun answerReading(id: Long, action: ReadingAction, today: Long = LocalDate.now().toEpochDay()) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            readingTask(id)?.let { saveReadingTask(db, ReadingScheduler.answer(it, action, today)) }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Explicit user action only; opening a queue never changes due dates. */
+    internal fun postponeOverflow(today: Long = LocalDate.now().toEpochDay()): Int {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            var count = 0
+            ReadingScheduler.queue(readingTasks(), today).overflow.forEach { task ->
+                val delay = ReadingScheduler.overflowDelay(task.priority) ?: return@forEach
+                saveReadingTask(db, task.copy(dueDay = today + delay, postpones = task.postpones + 1))
+                count++
+            }
+            db.setTransactionSuccessful()
+            return count
+        } finally {
+            db.endTransaction()
+        }
+    }
+
     private companion object {
         const val DB_NAME = "knowledge_docs.db"
-        const val DB_VERSION = 2
+        const val DB_VERSION = 3
     }
 }
+

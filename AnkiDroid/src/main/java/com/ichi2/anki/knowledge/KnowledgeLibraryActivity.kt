@@ -59,6 +59,7 @@ import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
 import com.ichi2.anki.AnkiActivity
 import java.text.SimpleDateFormat
+import java.time.LocalDate
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -66,6 +67,8 @@ import kotlin.math.roundToInt
 class KnowledgeLibraryActivity : AnkiActivity() {
     private val store by lazy { KnowledgeStore(this) }
 
+    private val readingTasksState = mutableStateOf<List<ReadingTask>>(emptyList())
+    private val showQueueState = mutableStateOf(false)
     private val topicsState = mutableStateOf<List<KnowledgeTopic>>(emptyList())
     private val unfiledState = mutableStateOf(0)
     private val docsByTopic = mutableStateOf<Map<Long, List<KnowledgeDocMeta>>>(emptyMap())
@@ -125,6 +128,46 @@ class KnowledgeLibraryActivity : AnkiActivity() {
         map[0L] = store.docs(0L)
         topics.forEach { map[it.id] = store.docs(it.id) }
         docsByTopic.value = map
+        readingTasksState.value = store.readingTasks()
+    }
+
+    private fun readingOptions(id: Long) {
+        val task = store.readingTask(id) ?: return
+        val today = LocalDate.now().toEpochDay()
+        val actions = if (task.status == "active") {
+            listOf(
+                "近期再读" to ReadingAction.SOON,
+                "延长间隔" to ReadingAction.LATER,
+                "延期 7 天" to ReadingAction.POSTPONE,
+                "完成" to ReadingAction.DONE,
+                "归档" to ReadingAction.ARCHIVE,
+                "跳过（不改日期）" to ReadingAction.SKIP,
+            )
+        } else {
+            listOf("恢复阅读" to ReadingAction.REACTIVATE)
+        }
+        val labels = actions.map { it.first } + "设置优先级"
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(task.title)
+            .setItems(labels.toTypedArray()) { _, which ->
+                if (which == actions.size) {
+                    val priorities = (0..100 step 10).toList()
+                    androidx.appcompat.app.AlertDialog.Builder(this)
+                        .setTitle("优先级（0 最高）")
+                        .setSingleChoiceItems(priorities.map { "P$it" }.toTypedArray(), priorities.indexOf(task.priority)) { dialog, index ->
+                            store.setReadingPriority(id, priorities[index])
+                            dialog.dismiss()
+                            reload()
+                        }
+                        .setNegativeButton("取消", null)
+                        .show()
+                } else {
+                    store.answerReading(id, actions[which].second, today)
+                    reload()
+                }
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun toggle(topicId: Long) {
@@ -173,6 +216,9 @@ class KnowledgeLibraryActivity : AnkiActivity() {
         val showDialog = showNewTopicState.value
         val importUri = pendingImport.value
         val movingDoc = moveDocState.value
+        val showQueue = showQueueState.value
+        val today = LocalDate.now().toEpochDay()
+        val queue = ReadingScheduler.queue(readingTasksState.value, today)
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
@@ -186,6 +232,9 @@ class KnowledgeLibraryActivity : AnkiActivity() {
                         }
                     },
                     actions = {
+                        TextButton(onClick = { showQueueState.value = !showQueue }) {
+                            Text(if (showQueue) "资料" else "今日")
+                        }
                         TextButton(onClick = { openDocument.launch(arrayOf("*/*")) }) {
                             Text("导入")
                         }
@@ -200,6 +249,38 @@ class KnowledgeLibraryActivity : AnkiActivity() {
                 modifier = Modifier.fillMaxSize().padding(padding),
                 contentPadding = PaddingValues(vertical = 4.dp),
             ) {
+                if (showQueue) {
+                    item {
+                        Column(Modifier.padding(16.dp)) {
+                            Text("今日阅读：${queue.ready.size} 项 · 超额 ${queue.overflow.size} 项")
+                            Text("每日预算 20 项；P0–P30 不自动延期。")
+                            if (queue.overflow.isNotEmpty()) {
+                                TextButton(onClick = {
+                                    androidx.appcompat.app.AlertDialog.Builder(this@KnowledgeLibraryActivity)
+                                        .setTitle("延期超额任务？")
+                                        .setMessage("按优先级延后低优先任务，P0–P30 保留。")
+                                        .setPositiveButton("确认") { _, _ -> store.postponeOverflow(); reload() }
+                                        .setNegativeButton("取消", null)
+                                        .show()
+                                }) { Text("分级延期") }
+                            }
+                            if (queue.ready.isEmpty()) Text("当前没有计划内到期任务。")
+                        }
+                    }
+                    items(queue.ready, key = { it.id }) { task ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f).clickable { openDoc(task.id) }) {
+                                Text(task.title)
+                                Text("P${task.priority} · ${LocalDate.ofEpochDay(task.dueDay)} · ${task.interval.toInt()} 天")
+                            }
+                            TextButton(onClick = { readingOptions(task.id) }) { Text("安排") }
+                        }
+                        HorizontalDivider()
+                    }
+                } else {
                 item {
                     docs[0L].orEmpty().forEach { doc ->
                         DocRow(doc = doc, depth = 0, onMove = { moveDocState.value = doc })
@@ -225,6 +306,7 @@ class KnowledgeLibraryActivity : AnkiActivity() {
 
                 if (topics.isEmpty() && docs[0L].isNullOrEmpty()) {
                     item { EmptyHint("点右上角「新建」，或直接导入文章") }
+                }
                 }
             }
         }
@@ -439,11 +521,12 @@ class KnowledgeLibraryActivity : AnkiActivity() {
             if (menuOpen) {
                 androidx.appcompat.app.AlertDialog.Builder(context)
                     .setTitle(doc.name)
-                    .setItems(arrayOf("重命名", "移动", "删除")) { _, which ->
+                    .setItems(arrayOf("重命名", "移动", "阅读安排", "删除")) { _, which ->
                         menuOpen = false
                         when (which) {
                             0 -> renameOpen = true
                             1 -> onMove()
+                            2 -> readingOptions(doc.id)
                             else -> {
                                 store.delete(doc.id)
                                 reload()
@@ -533,3 +616,4 @@ class KnowledgeLibraryActivity : AnkiActivity() {
     private fun formatDate(ms: Long): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date(ms))
 }
+
