@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>Reader</title>
+    <style>
+        :root { color-scheme: light dark; }
+        html, body { margin: 0; padding: 0; background: var(--bg); color: var(--fg); }
+        :root {
+            --bg: #ffffff; --fg: #1f2328; --dim: #6e7781; --accent: #0969da;
+            --chip: #f6f8fa; --border: #d0d7de; --danger: #cf222e;
+        }
+        html.night {
+            --bg: #0d1117; --fg: #e6edf3; --dim: #8b949e; --accent: #58a6ff; --chip: #161b22; --border: #30363d; --danger: #f85149;
+        }
+        * { box-sizing: border-box; }
+        body { font: 17px/1.75 -apple-system, "Noto Sans SC", "Microsoft YaHei", sans-serif; }
+
+        #library { padding: 10px 12px 96px; max-width: 860px; margin: 0 auto; }
+        #topic-view { display: none; padding: 10px 12px 96px; max-width: 860px; margin: 0 auto; }
+        #lib-count, #topic-count { color: var(--dim); font-size: 12px; padding: 6px 6px 10px; }
+        #topic-empty { color: var(--dim); text-align: center; margin-top: 30vh; transform: translateY(-50%); }
+        .lib-item {
+            display: flex; align-items: center; gap: 10px;
+            background: var(--chip); border: 1px solid var(--border);
+            border-radius: 12px; padding: 12px 14px; margin-bottom: 10px;
+        }
+        .lib-main { flex: 1; min-width: 0; }
+        .lib-title { font-size: 15px; font-weight: 600; line-height: 1.4; word-break: break-all; }
+        .lib-sub { color: var(--dim); font-size: 12px; margin-top: 2px; }
+        .lib-del {
+            appearance: none; border: 0; background: transparent; color: var(--danger);
+            font-size: 13px; padding: 8px 6px; flex: none;
+        }
+        #lib-empty { color: var(--dim); text-align: center; margin-top: 34vh; transform: translateY(-50%); }
+
+        #wrap { padding: 18px 18px 96px; max-width: 860px; margin: 0 auto; }
+        #doc-frame {
+            position: fixed; left: 0; top: 0; width: 100%; height: 100%;
+            border: 0; display: none; background: #fff; z-index: 1;
+        }
+        #doc-title { font-size: 20px; font-weight: 700; margin: 0 0 6px; }
+        #doc-meta { color: var(--dim); font-size: 12px; margin-bottom: 18px; }
+        #content { word-wrap: break-word; overflow-wrap: anywhere; }
+        #content.txt { white-space: pre-wrap; }
+        #content pre { background: var(--chip); border: 1px solid var(--border); padding: 10px; border-radius: 8px; overflow-x: auto; }
+        #content img { max-width: 100%; height: auto; }
+        #content blockquote { border-left: 3px solid var(--border); margin: 0; padding-left: 12px; color: var(--dim); }
+        #content h1, #content h2, #content h3 { line-height: 1.35; }
+        #content mark.hl { background: rgba(255, 212, 0, .45); color: inherit; border-radius: 2px; }
+        #empty { color: var(--dim); text-align: center; margin-top: 40vh; transform: translateY(-50%); }
+
+        #sel-bar {
+            position: fixed; display: none; align-items: center; gap: 6px;
+            background: var(--chip); border: 1px solid var(--border);
+            padding: 5px; border-radius: 14px;
+            box-shadow: 0 8px 28px rgba(0,0,0,.28);
+            z-index: 99; max-width: calc(100vw - 20px);
+            animation: kos-pop .12s ease-out;
+        }
+        @keyframes kos-pop { from { opacity: 0; transform: translateY(4px) scale(.96); } to { opacity: 1; transform: none; } }
+        #sel-bar button {
+            appearance: none; border: 0; border-radius: 10px;
+            background: transparent; color: var(--fg);
+            font: 600 13px/1 -apple-system, "Noto Sans SC", sans-serif;
+            padding: 9px 12px; white-space: nowrap;
+        }
+        #sel-bar button.primary { background: var(--accent); color: #fff; }
+        #sel-bar button.ghost { color: var(--accent); }
+        #sel-count { color: var(--dim); font-size: 11px; padding: 0 4px; }
+        #toast {
+            position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%);
+            background: rgba(0,0,0,.82); color: #fff; padding: 10px 16px; border-radius: 10px;
+            font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none;
+            max-width: calc(100vw - 32px); z-index: 100;
+        }
+        #toast.show { opacity: 1; }
+        #sel-actions { display: flex; gap: 8px; align-items: center; }
+        #sel-count { color: var(--dim); font-size: 12px; padding-left: 6px; }
+    </style>
+</head>
+<body>
+<div id="library">
+    <div id="lib-count">0 个主题</div>
+    <div id="lib-list"></div>
+    <div id="lib-empty">点右上角「新建主题」，或直接导入文章</div>
+</div>
+
+<div id="topic-view">
+    <div id="topic-count"></div>
+    <div id="topic-docs"></div>
+    <div id="topic-empty">这个主题还没有文章，点右上角「导入」</div>
+</div>
+
+<div id="wrap" style="display:none">
+    <h1 id="doc-title"></h1>
+    <div id="doc-meta"></div>
+    <article id="content"></article>
+    <div id="empty" style="display:none">文章为空</div>
+</div>
+
+<div id="sel-bar">
+    <span id="sel-count">0 字</span>
+    <button id="btn-refine" class="primary">精炼</button>
+    <button id="btn-cloze" class="ghost">制卡</button>
+    <button id="btn-hl" class="ghost">高亮</button>
+    <button id="btn-del" class="ghost">删除</button>
+</div>
+<iframe id="doc-frame"></iframe>
+<div id="toast"></div>
+<script src="reader.js"></script>
+</body>
+</html>

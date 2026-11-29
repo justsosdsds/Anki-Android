@@ -251,6 +251,26 @@
             android:parentActivityName=".DeckPicker"
             >
         </activity>
+        <activity
+            android:name="com.ichi2.anki.knowledge.KnowledgeLibraryActivity"
+            android:exported="false"
+            android:configChanges="keyboardHidden|orientation|screenSize" />
+        <activity
+            android:name="com.ichi2.anki.knowledge.KnowledgeActivity"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:configChanges="keyboardHidden|orientation|screenSize" />
+        <activity-alias
+            android:name="com.ichi2.anki.knowledge.KnowledgeExtractAction"
+            android:label="抽取"
+            android:targetActivity="com.ichi2.anki.knowledge.KnowledgeActivity"
+            android:exported="true">
+            <intent-filter android:priority="1000">
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity-alias>
 
         <!-- Context menu item name is the label, context is the system language -->
         <!-- Note: This appears to require that the target label is variable -->

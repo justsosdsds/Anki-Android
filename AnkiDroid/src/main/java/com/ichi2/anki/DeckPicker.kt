@@ -1544,6 +1544,11 @@ open class DeckPicker :
                 }
                 return true
             }
+            R.id.action_knowledge_reader -> {
+                Timber.i("DeckPicker:: Knowledge reader pressed")
+                startActivity(Intent(this, com.ichi2.anki.knowledge.KnowledgeLibraryActivity::class.java))
+                return true
+            }
             R.id.action_import -> {
                 Timber.i("DeckPicker:: Import button pressed")
                 showImportDialog()

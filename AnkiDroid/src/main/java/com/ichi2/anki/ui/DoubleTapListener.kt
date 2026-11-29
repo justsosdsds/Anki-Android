@@ -62,6 +62,15 @@ abstract class DoubleTapListener(
      */
     abstract fun onDoubleTap(e: MotionEvent?)
 
+    /**
+     * Called when the user holds down on the view.
+     *
+     * @param e The down motion event of the long press.
+     */
+    open fun onLongPress(e: MotionEvent?) {
+        // intentionally blank
+    }
+
     private val detector =
         object : GestureDetector(
             context,
@@ -69,6 +78,11 @@ abstract class DoubleTapListener(
                 override fun onDoubleTap(e: MotionEvent): Boolean {
                     this@DoubleTapListener.onDoubleTap(e)
                     return super.onDoubleTap(e)
+                }
+
+                override fun onLongPress(e: MotionEvent) {
+                    this@DoubleTapListener.onLongPress(e)
+                    super.onLongPress(e)
                 }
 
                 override fun onSingleTapUp(e: MotionEvent): Boolean {

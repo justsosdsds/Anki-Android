@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_knowledge_new_topic"
+        android:title="新建主题"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_knowledge_import"
+        android:title="导入"
+        app:showAsAction="always" />
+</menu>

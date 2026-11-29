@@ -6,7 +6,9 @@ package com.ichi2.anki
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.content.Context
+import android.content.Intent
 import android.content.res.ColorStateList
+import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -19,6 +21,7 @@ import com.ichi2.anki.CollectionManager.TR
 import com.ichi2.anki.common.android.animationEnabled
 import com.ichi2.anki.databinding.ActivityHomescreenBinding
 import com.ichi2.anki.databinding.IncludeFloatingAddButtonBinding
+import com.ichi2.anki.knowledge.KnowledgeActivity
 import com.ichi2.anki.ui.DoubleTapListener
 import com.ichi2.anki.ui.internationalization.sentenceCase
 import timber.log.Timber
@@ -61,6 +64,13 @@ class DeckPickerFloatingActionMenu(
     @VisibleForTesting
     fun showFloatingActionMenu() {
         if (pendingMenuReset) return
+        binding.fabMain.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+        val raisePx = FAB_RAISE_DP * context.resources.displayMetrics.density
+        if (deckPicker.animationEnabled()) {
+            binding.fabLinearLayout.animate().translationY(-raisePx).duration = 120
+        } else {
+            binding.fabLinearLayout.translationY = -raisePx
+        }
         toggleListener.onBeginToggle(isOpening = true)
         deckPicker.activeSnackBar?.dismiss()
         linearLayout.alpha = 0.5f
@@ -74,6 +84,7 @@ class DeckPickerFloatingActionMenu(
             binding.addSharedButton.visibility = View.VISIBLE
             binding.addDeckButton.visibility = View.VISIBLE
             binding.addFilteredDeckButton.visibility = View.VISIBLE
+            binding.addKnowledgeButton.visibility = View.VISIBLE
             binding.fabBGLayout.visibility = View.VISIBLE
             binding.fabMain.backgroundTintList = ColorStateList.valueOf(fabPressedColor)
             binding.fabMain.setIconResource(addNoteIcon)
@@ -83,6 +94,8 @@ class DeckPickerFloatingActionMenu(
                 // Dismissal listeners must not run when these opening animations finish.
                 addDeckButton.animate().setListener(null)
                 addFilteredDeckButton.animate().setListener(null)
+                addKnowledgeButton.animate().translationY(0f).duration = 100
+                addKnowledgeButton.animate().alpha(1f).duration = 100
                 addSharedButton.animate().translationY(0f).duration = 100
                 addDeckButton.animate().translationY(0f).duration = 70
                 addFilteredDeckButton.animate().translationY(0f).duration = 100
@@ -95,13 +108,16 @@ class DeckPickerFloatingActionMenu(
             binding.addSharedButton.visibility = View.VISIBLE
             binding.addDeckButton.visibility = View.VISIBLE
             binding.addFilteredDeckButton.visibility = View.VISIBLE
+            binding.addKnowledgeButton.visibility = View.VISIBLE
             binding.fabBGLayout.visibility = View.VISIBLE
             binding.addSharedButton.alpha = 1f
             binding.addDeckButton.alpha = 1f
             binding.addFilteredDeckButton.alpha = 1f
+            binding.addKnowledgeButton.alpha = 1f
             binding.addSharedButton.translationY = 0f
             binding.addDeckButton.translationY = 0f
             binding.addFilteredDeckButton.translationY = 0f
+            binding.addKnowledgeButton.translationY = 0f
             binding.fabMain.isExtended = true
 
             // During without animation maintain the original color of FAB
@@ -142,6 +158,11 @@ class DeckPickerFloatingActionMenu(
         animate: Boolean = deckPicker.animationEnabled(),
     ) {
         toggleListener.onBeginToggle(isOpening = false)
+        if (animate) {
+            binding.fabLinearLayout.animate().translationY(0f).duration = 150
+        } else {
+            binding.fabLinearLayout.translationY = 0f
+        }
         linearLayout.alpha = 1f
         studyOptionsFrame?.let { it.alpha = 1f }
         isFABOpen = false
@@ -154,6 +175,7 @@ class DeckPickerFloatingActionMenu(
                 addSharedButton.animate().cancel()
                 addDeckButton.animate().cancel()
                 addFilteredDeckButton.animate().cancel()
+                addKnowledgeButton.animate().cancel()
                 hideMenuButtons()
                 fabMain.isExtended = false
                 return
@@ -171,6 +193,7 @@ class DeckPickerFloatingActionMenu(
             addSharedButton.animateClose(style.otherOffset, 100)
             addDeckButton.animateClose(style.deckOffset, 50).setListener(hideButtons)
             addFilteredDeckButton.animateClose(style.otherOffset, 100).setListener(hideButtons)
+            addKnowledgeButton.animateClose(style.otherOffset, 100)
         }
     }
 
@@ -179,6 +202,7 @@ class DeckPickerFloatingActionMenu(
             addSharedButton.visibility = View.GONE
             addDeckButton.visibility = View.GONE
             addFilteredDeckButton.visibility = View.GONE
+            addKnowledgeButton.visibility = View.GONE
         }
 
     private fun View.animateClose(
@@ -239,6 +263,15 @@ class DeckPickerFloatingActionMenu(
                 override fun onUnconfirmedSingleTap(e: MotionEvent?) {
                     // we use an unconfirmed tap as we don't want any visual delay in tapping the +
                     // and opening the menu.
+                    if (!isFABOpen) {
+                        showFloatingActionMenu()
+                    } else {
+                        addNote()
+                    }
+                }
+
+                override fun onLongPress(e: MotionEvent?) {
+                    binding.fabMain.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     if (!isFABOpen) {
                         showFloatingActionMenu()
                     } else {
@@ -340,6 +373,20 @@ class DeckPickerFloatingActionMenu(
                 }
             }
         binding.addSharedButton.setOnKeyListener(addSharedKeyListener)
+        val addKnowledgeListener =
+            View.OnClickListener {
+                if (isFABOpen) {
+                    closeFloatingActionMenu(style = CloseAnimation.LONG)
+                }
+                binding.fabMain.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                deckPicker.startActivity(Intent(deckPicker, com.ichi2.anki.knowledge.KnowledgeLibraryActivity::class.java))
+            }
+        binding.addKnowledgeButton.setOnClickListener(addKnowledgeListener)
+        binding.addKnowledgeButton.setOnKeyListener(
+            createActivationKeyListener("Add Knowledge button: ENTER key pressed") {
+                addKnowledgeListener.onClick(binding.addKnowledgeButton)
+            },
+        )
         // Mirrors the touch DoubleTapListener above: TalkBack and hardware keyboards activate via
         // ACTION_CLICK -> performClick(), which bypasses the touch GestureDetector. Opening the menu
         // must live here too, otherwise the FAB is inoperable when a screen reader is enabled.
@@ -403,5 +450,9 @@ class DeckPickerFloatingActionMenu(
     fun interface FloatingActionBarToggleListener {
         /** Triggered when the drawer is starting to open/close */
         fun onBeginToggle(isOpening: Boolean)
+    }
+
+    private companion object {
+        const val FAB_RAISE_DP = 16f
     }
 }
