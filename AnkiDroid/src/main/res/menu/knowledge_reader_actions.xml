@@ -3,6 +3,10 @@
 <menu xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto">
     <item
+        android:id="@+id/action_knowledge_source"
+        android:title="源码编辑"
+        app:showAsAction="never" />
+    <item
         android:id="@+id/action_knowledge_zoom"
         android:title="缩放"
         app:showAsAction="never" />

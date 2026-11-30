@@ -50,11 +50,19 @@ class KnowledgeActivity : AnkiActivity() {
         toolbar.setNavigationOnClickListener { finish() }
         toolbar.inflateMenu(R.menu.knowledge_reader_actions)
         toolbar.setOnMenuItemClickListener { item ->
-            if (item.itemId == R.id.action_knowledge_zoom) {
-                showZoomDialog()
-                true
-            } else {
-                false
+            when (item.itemId) {
+                R.id.action_knowledge_zoom -> {
+                    showZoomDialog()
+                    true
+                }
+                R.id.action_knowledge_source -> {
+                    startActivity(
+                        Intent(this, SourceEditorActivity::class.java)
+                            .putExtra(EXTRA_DOC_ID, docId),
+                    )
+                    true
+                }
+                else -> false
             }
         }
         titleView.setOnClickListener { renameDoc() }
@@ -153,6 +161,9 @@ class KnowledgeActivity : AnkiActivity() {
     override fun onResume() {
         super.onResume()
         suppressSystemSelectionMenu()
+        if (pageReady && docId > 0) {
+            openRequestedDoc()
+        }
     }
 
     private fun applyWindowInsets() {
