@@ -14,6 +14,7 @@ package com.ichi2.anki
 
 import android.content.Context
 import android.content.Intent
+import androidx.preference.PreferenceManager
 import android.content.SharedPreferences
 import android.database.SQLException
 import android.graphics.Color
@@ -535,6 +536,7 @@ open class DeckPicker :
             return
         }
         Timber.d("Not displaying app intro")
+        scheduleHomeRedirect()
         if (intent.hasExtra(EXTRA_SYNC_FROM_LOGIN)) {
             Timber.d("launched from introduction activity login: syncing")
             syncOnResume = true
@@ -1515,6 +1517,48 @@ open class DeckPicker :
                     .replaceBadge(provider)
             }
         }
+    }
+
+    private var homeRedirectPending = true
+
+    private fun scheduleHomeRedirect() {
+        if (!homeRedirectPending) return
+        if (intent.getBooleanExtra("skip_home_redirect", false)) {
+            homeRedirectPending = false
+            return
+        }
+        if (!colIsOpenUnsafe()) {
+            window.decorView.postDelayed({ scheduleHomeRedirect() }, 300)
+            return
+        }
+        homeRedirectPending = false
+        val target = PreferenceManager.getDefaultSharedPreferences(this).getString("custom_home", "decks")
+        when (target) {
+            "browser" -> {
+                openCardBrowserFromFab()
+                finish()
+            }
+            "stats" -> {
+                openStatisticsFromFab()
+                finish()
+            }
+            "knowledge" -> {
+                startActivity(
+                    Intent(this, com.ichi2.anki.knowledge.KnowledgeLibraryActivity::class.java),
+                )
+                finish()
+            }
+        }
+    }
+
+    fun openCardBrowserFromFab() = openCardBrowser()
+
+    fun openStatisticsFromFab() = openStatistics()
+
+    fun openSettingsFromFab() = openSettings()
+
+    fun openHelpFromFab() {
+        showDialogFragment(com.ichi2.anki.dialogs.help.HelpDialog.newHelpInstance())
     }
 
     override fun onOptionsItemSelected(item: MenuItem): Boolean {

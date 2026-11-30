@@ -212,6 +212,156 @@
         });
     }
 
+    function escapeHtml(text) {
+        return text.replace(/[&<>"']/g, function (c) {
+            return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+        });
+    }
+
+    function splitSentences(text) {
+        const parts = [];
+        const re = /[^。！？!?；;]+[。！？!?；;]+[”’"')）】」』]*|[^。！？!?；;]+$/g;
+        let match;
+        while ((match = re.exec(text)) !== null) {
+            if (match[0].trim().length > 0) parts.push(match[0]);
+        }
+        return parts.length ? parts : [text];
+    }
+
+    function renderSentences(text) {
+        const sentences = splitSentences(text);
+        let html = "";
+        for (let i = 0; i < sentences.length; i++) {
+            html += '<span class="s" data-i="' + i + '">' + escapeHtml(sentences[i]) + "</span>";
+        }
+        return html;
+    }
+
+    let currentSentence = null;
+
+    function clearSentenceSelection() {
+        document.querySelectorAll(".s.sel").forEach(function (el) { el.classList.remove("sel"); });
+        var doc = frameDoc();
+        if (doc) doc.querySelectorAll(".s.sel").forEach(function (el) { el.classList.remove("sel"); });
+    }
+
+    function hideSentenceBar() {
+        const bar = document.getElementById("sent-bar");
+        if (bar) bar.style.display = "none";
+        currentSentence = null;
+    }
+
+    function showSentenceMenu(sentence, x, y) {
+        const bar = document.getElementById("sent-bar");
+        currentSentence = sentence;
+        clearSentenceSelection();
+        sentence.classList.add("sel");
+        bar.style.display = "flex";
+        const bw = bar.offsetWidth;
+        const bh = bar.offsetHeight;
+        let left = Math.max(8, Math.min(x - bw / 2, window.innerWidth - bw - 8));
+        let top = y - bh - 12;
+        if (top < 8) top = y + 16;
+        bar.style.left = left + "px";
+        bar.style.top = top + "px";
+    }
+
+    function sentenceize(doc) {
+        if (!doc || !doc.body || doc.body.dataset.kosSent) return;
+        doc.body.dataset.kosSent = "1";
+        const style = doc.createElement("style");
+        style.textContent =
+            ".s{-webkit-tap-highlight-color:transparent}.s.sel{background:rgba(88,166,255,.28);border-radius:3px}";
+        (doc.head || doc.documentElement).appendChild(style);
+        const walker = doc.createTreeWalker(doc.body, NodeFilter.SHOW_TEXT, {
+            acceptNode(node) {
+                if (!node.nodeValue || !node.nodeValue.trim()) return NodeFilter.FILTER_REJECT;
+                let parent = node.parentNode;
+                while (parent && parent !== doc.body) {
+                    const tag = parent.tagName ? parent.tagName.toLowerCase() : "";
+                    if (tag === "script" || tag === "style" || tag === "noscript") return NodeFilter.FILTER_REJECT;
+                    if (parent.classList && parent.classList.contains("s")) return NodeFilter.FILTER_REJECT;
+                    parent = parent.parentNode;
+                }
+                return NodeFilter.FILTER_ACCEPT;
+            },
+        });
+        const nodes = [];
+        while (walker.nextNode()) nodes.push(walker.currentNode);
+        let index = 0;
+        nodes.forEach(function (node) {
+            const sentences = splitSentences(node.nodeValue);
+            if (!sentences.length) return;
+            const fragment = doc.createDocumentFragment();
+            sentences.forEach(function (sentence) {
+                const span = doc.createElement("span");
+                span.className = "s";
+                span.dataset.i = String(index++);
+                span.textContent = sentence;
+                fragment.appendChild(span);
+            });
+            if (node.parentNode) node.parentNode.replaceChild(fragment, node);
+        });
+        console.log("KOS sentenceize", index);
+    }
+
+    function bindSentenceClick(doc) {
+        if (!doc || doc.kosSentBound) return;
+        doc.kosSentBound = true;
+        doc.addEventListener("click", function (e) {
+            const sentence = e.target.closest ? e.target.closest(".s") : null;
+            if (!sentence) return;
+            console.log("KOS sentence click", sentence.dataset.i);
+            const frame = frameEl;
+            let offsetX = 0;
+            let offsetY = 0;
+            if (frame) {
+                const rect = frame.getBoundingClientRect();
+                offsetX = rect.left;
+                offsetY = rect.top;
+            }
+            const b = bridge();
+            if (b && typeof b.tick === "function") b.tick();
+            showSentenceMenu(sentence, e.clientX + offsetX, e.clientY + offsetY);
+        });
+    }
+
+    function bindContentSentences(doc) {
+        sentenceize(doc);
+        bindSentenceClick(doc);
+    }
+
+    document.getElementById("content").addEventListener("click", function (e) {
+        if (inFrame) return;
+        const sentence = e.target.closest ? e.target.closest(".s") : null;
+        if (!sentence) {
+            hideSentenceBar();
+            return;
+        }
+        const b = bridge();
+        if (b && typeof b.tick === "function") b.tick();
+        clearSentenceSelection();
+        showSentenceMenu(sentence, e.clientX, e.clientY);
+    });
+
+    document.getElementById("btn-sent-cancel").addEventListener("click", function () {
+        clearSentenceSelection();
+        hideSentenceBar();
+    });
+
+    document.getElementById("btn-sent-extract").addEventListener("click", function () {
+        const sentence = currentSentence;
+        if (!sentence || !current.id) return;
+        const text = sentence.textContent.trim();
+        const ref = "s:" + sentence.dataset.i;
+        const b = bridge();
+        if (b && typeof b.extractSentence === "function") {
+            b.extractSentence(current.id, text, ref);
+        }
+        clearSentenceSelection();
+        hideSentenceBar();
+    });
+
     function markText(needle) {
         var doc = activeDoc();
         needle = (needle || "").trim();
@@ -327,6 +477,7 @@
     function onFrameLoad() {
         var doc = frameDoc();
         if (!doc) return;
+        bindContentSentences(doc);
         doc.addEventListener("selectionchange", scheduleSel);
         doc.addEventListener("touchend", function () {
             setTimeout(showFromSelection, 150);
@@ -350,6 +501,7 @@
         current.scroll = payload.scroll || 0;
 
         hideSelBar();
+        hideSentenceBar();
         document.getElementById("doc-title").textContent = current.title || "未命名";
         document.getElementById("doc-meta").textContent = current.format ? current.format.toUpperCase() : "";
 
@@ -381,7 +533,7 @@
         if (raw.indexOf("kos-drawer") >= 0) {
             contentEl.innerHTML = raw;
         } else {
-            contentEl.textContent = raw;
+            contentEl.innerHTML = renderSentences(raw);
         }
         document.getElementById("empty").style.display = payload.content ? "none" : "block";
 

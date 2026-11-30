@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<resources>
+    <string-array name="home_screen_labels">
+        <item>牌组</item>
+        <item>卡片浏览器</item>
+        <item>统计</item>
+        <item>增量阅读</item>
+    </string-array>
+    <string-array name="home_screen_values">
+        <item>decks</item>
+        <item>browser</item>
+        <item>stats</item>
+        <item>knowledge</item>
+    </string-array>
+</resources>

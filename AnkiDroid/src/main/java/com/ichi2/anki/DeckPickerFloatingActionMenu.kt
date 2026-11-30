@@ -8,6 +8,7 @@ import android.animation.AnimatorListenerAdapter
 import android.content.Context
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Rect
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -22,7 +23,6 @@ import com.ichi2.anki.common.android.animationEnabled
 import com.ichi2.anki.databinding.ActivityHomescreenBinding
 import com.ichi2.anki.databinding.IncludeFloatingAddButtonBinding
 import com.ichi2.anki.knowledge.KnowledgeActivity
-import com.ichi2.anki.ui.DoubleTapListener
 import com.ichi2.anki.ui.internationalization.sentenceCase
 import timber.log.Timber
 import com.ichi2.anki.common.android.R as CommonR
@@ -57,6 +57,12 @@ class DeckPickerFloatingActionMenu(
 
     private var pendingMenuReset = false
 
+    private var dragMenuOpen = false
+    private var dragTarget: View? = null
+    private var dragDownX = 0f
+    private var dragDownY = 0f
+    private var dragPressRunnable: Runnable? = null
+
     @Suppress("unused")
     val isFragmented: Boolean
         get() = studyOptionsFrame != null
@@ -81,43 +87,24 @@ class DeckPickerFloatingActionMenu(
 
         if (deckPicker.animationEnabled()) {
             // Show with animation
-            binding.addSharedButton.visibility = View.VISIBLE
-            binding.addDeckButton.visibility = View.VISIBLE
-            binding.addFilteredDeckButton.visibility = View.VISIBLE
-            binding.addKnowledgeButton.visibility = View.VISIBLE
+            menuButtons.forEach {
+                it.visibility = View.VISIBLE
+                it.animate().setListener(null)
+                it.animate().translationY(0f).duration = 100
+                it.animate().alpha(1f).duration = 100
+            }
             binding.fabBGLayout.visibility = View.VISIBLE
             binding.fabMain.backgroundTintList = ColorStateList.valueOf(fabPressedColor)
             binding.fabMain.setIconResource(addNoteIcon)
             extendMainButton()
-
-            with(binding) {
-                // Dismissal listeners must not run when these opening animations finish.
-                addDeckButton.animate().setListener(null)
-                addFilteredDeckButton.animate().setListener(null)
-                addKnowledgeButton.animate().translationY(0f).duration = 100
-                addKnowledgeButton.animate().alpha(1f).duration = 100
-                addSharedButton.animate().translationY(0f).duration = 100
-                addDeckButton.animate().translationY(0f).duration = 70
-                addFilteredDeckButton.animate().translationY(0f).duration = 100
-                addSharedButton.animate().alpha(1f).duration = 100
-                addDeckButton.animate().alpha(1f).duration = 70
-                addFilteredDeckButton.animate().alpha(1f).duration = 100
-            }
         } else {
             // Show without animation
-            binding.addSharedButton.visibility = View.VISIBLE
-            binding.addDeckButton.visibility = View.VISIBLE
-            binding.addFilteredDeckButton.visibility = View.VISIBLE
-            binding.addKnowledgeButton.visibility = View.VISIBLE
+            menuButtons.forEach {
+                it.visibility = View.VISIBLE
+                it.alpha = 1f
+                it.translationY = 0f
+            }
             binding.fabBGLayout.visibility = View.VISIBLE
-            binding.addSharedButton.alpha = 1f
-            binding.addDeckButton.alpha = 1f
-            binding.addFilteredDeckButton.alpha = 1f
-            binding.addKnowledgeButton.alpha = 1f
-            binding.addSharedButton.translationY = 0f
-            binding.addDeckButton.translationY = 0f
-            binding.addFilteredDeckButton.translationY = 0f
-            binding.addKnowledgeButton.translationY = 0f
             binding.fabMain.isExtended = true
 
             // During without animation maintain the original color of FAB
@@ -172,10 +159,7 @@ class DeckPickerFloatingActionMenu(
             fabMain.setIconResource(addWhiteIcon)
 
             if (!animate) {
-                addSharedButton.animate().cancel()
-                addDeckButton.animate().cancel()
-                addFilteredDeckButton.animate().cancel()
-                addKnowledgeButton.animate().cancel()
+                menuButtons.forEach { it.animate().cancel() }
                 hideMenuButtons()
                 fabMain.isExtended = false
                 return
@@ -190,19 +174,14 @@ class DeckPickerFloatingActionMenu(
                         }
                     }
                 }
-            addSharedButton.animateClose(style.otherOffset, 100)
-            addDeckButton.animateClose(style.deckOffset, 50).setListener(hideButtons)
-            addFilteredDeckButton.animateClose(style.otherOffset, 100).setListener(hideButtons)
-            addKnowledgeButton.animateClose(style.otherOffset, 100)
+            menuButtons.forEach { it.animateClose(style.otherOffset, 100) }
+            addDeckButton.animate().setListener(hideButtons)
         }
     }
 
     private fun hideMenuButtons() =
         with(binding) {
-            addSharedButton.visibility = View.GONE
-            addDeckButton.visibility = View.GONE
-            addFilteredDeckButton.visibility = View.GONE
-            addKnowledgeButton.visibility = View.GONE
+            menuButtons.forEach { it.visibility = View.GONE }
         }
 
     private fun View.animateClose(
@@ -254,32 +233,71 @@ class DeckPickerFloatingActionMenu(
             },
         )
         binding.fabMain.isExtended = false
-        binding.fabMain.setOnTouchListener(
-            object : DoubleTapListener(context) {
-                override fun onDoubleTap(e: MotionEvent?) {
-                    addNote()
+        binding.fabMain.setOnTouchListener { view, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragDownX = event.rawX
+                    dragDownY = event.rawY
+                    dragTarget = null
+                    dragMenuOpen = false
+                    clearDragHighlight()
+                    val open =
+                        Runnable {
+                            if (!dragMenuOpen) {
+                                dragMenuOpen = true
+                                showFloatingActionMenu()
+                                binding.fabMain.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            }
+                        }
+                    dragPressRunnable = open
+                    view.postDelayed(open, 220)
+                    true
                 }
-
-                override fun onUnconfirmedSingleTap(e: MotionEvent?) {
-                    // we use an unconfirmed tap as we don't want any visual delay in tapping the +
-                    // and opening the menu.
-                    if (!isFABOpen) {
-                        showFloatingActionMenu()
-                    } else {
-                        addNote()
+                MotionEvent.ACTION_MOVE -> {
+                    if (!dragMenuOpen) {
+                        val dx = event.rawX - dragDownX
+                        val dy = event.rawY - dragDownY
+                        val threshold = 10 * view.resources.displayMetrics.density
+                        if (dx * dx + dy * dy > threshold * threshold) {
+                            dragPressRunnable?.let { view.removeCallbacks(it) }
+                            dragMenuOpen = true
+                            showFloatingActionMenu()
+                        }
                     }
+                    if (dragMenuOpen) updateDragTarget(event.rawX, event.rawY)
+                    true
                 }
-
-                override fun onLongPress(e: MotionEvent?) {
-                    binding.fabMain.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    if (!isFABOpen) {
-                        showFloatingActionMenu()
+                MotionEvent.ACTION_UP -> {
+                    dragPressRunnable?.let { view.removeCallbacks(it) }
+                    dragPressRunnable = null
+                    if (!dragMenuOpen) {
+                        if (!isFABOpen) showFloatingActionMenu() else addNote()
                     } else {
-                        addNote()
+                        val target = dragTarget
+                        dragTarget = null
+                        clearDragHighlight()
+                        if (target != null) {
+                            closeFloatingActionMenu(style = CloseAnimation.LONG)
+                            performFloatingAction(target)
+                        } else {
+                            closeFloatingActionMenu(style = CloseAnimation.SHORT)
+                        }
                     }
+                    dragMenuOpen = false
+                    true
                 }
-            },
-        )
+                MotionEvent.ACTION_CANCEL -> {
+                    dragPressRunnable?.let { view.removeCallbacks(it) }
+                    dragPressRunnable = null
+                    if (dragMenuOpen) closeFloatingActionMenu(style = CloseAnimation.SHORT)
+                    dragMenuOpen = false
+                    dragTarget = null
+                    clearDragHighlight()
+                    true
+                }
+                else -> false
+            }
+        }
 
         // Enable keyboard activation for Enter/DPAD_CENTER/ESC keys
         binding.fabMain.setOnKeyListener { _, keyCode, event ->
@@ -387,6 +405,23 @@ class DeckPickerFloatingActionMenu(
                 addKnowledgeListener.onClick(binding.addKnowledgeButton)
             },
         )
+
+        binding.addBrowserButton.setOnClickListener {
+            if (isFABOpen) closeFloatingActionMenu(style = CloseAnimation.LONG)
+            deckPicker.openCardBrowserFromFab()
+        }
+        binding.addStatsButton.setOnClickListener {
+            if (isFABOpen) closeFloatingActionMenu(style = CloseAnimation.LONG)
+            deckPicker.openStatisticsFromFab()
+        }
+        binding.addSettingsButton.setOnClickListener {
+            if (isFABOpen) closeFloatingActionMenu(style = CloseAnimation.LONG)
+            deckPicker.openSettingsFromFab()
+        }
+        binding.addHelpButton.setOnClickListener {
+            if (isFABOpen) closeFloatingActionMenu(style = CloseAnimation.LONG)
+            deckPicker.openHelpFromFab()
+        }
         // Mirrors the touch DoubleTapListener above: TalkBack and hardware keyboards activate via
         // ACTION_CLICK -> performClick(), which bypasses the touch GestureDetector. Opening the menu
         // must live here too, otherwise the FAB is inoperable when a screen reader is enabled.
@@ -404,6 +439,68 @@ class DeckPickerFloatingActionMenu(
         if (initiallyOpen) {
             showFloatingActionMenu()
         }
+    }
+
+    private val menuButtons: List<View>
+        get() =
+            listOf(
+                binding.addBrowserButton,
+                binding.addStatsButton,
+                binding.addSettingsButton,
+                binding.addHelpButton,
+                binding.addSharedButton,
+                binding.addFilteredDeckButton,
+                binding.addDeckButton,
+                binding.addKnowledgeButton,
+            )
+
+    private fun updateDragTarget(
+        rawX: Float,
+        rawY: Float,
+    ) {
+        val location = IntArray(2)
+        var found: View? = null
+        for (button in menuButtons) {
+            if (button.visibility != View.VISIBLE) continue
+            button.getLocationOnScreen(location)
+            val rect = Rect(location[0], location[1], location[0] + button.width, location[1] + button.height)
+            if (rect.contains(rawX.toInt(), rawY.toInt())) {
+                found = button
+                break
+            }
+        }
+        if (found === dragTarget) return
+        clearDragHighlight()
+        dragTarget = found
+        if (found != null) {
+            found.animate().scaleX(1.07f).scaleY(1.07f).setDuration(80).start()
+            binding.fabMain.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+    }
+
+    private fun clearDragHighlight() {
+        menuButtons.forEach {
+            it.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
+        }
+    }
+
+    private fun performFloatingAction(view: View) {
+        when (view) {
+            binding.addBrowserButton -> deckPicker.openCardBrowserFromFab()
+            binding.addStatsButton -> deckPicker.openStatisticsFromFab()
+            binding.addSettingsButton -> deckPicker.openSettingsFromFab()
+            binding.addHelpButton -> deckPicker.openHelpFromFab()
+            binding.addKnowledgeButton -> openKnowledgeReader()
+            binding.addDeckButton -> deckPicker.showCreateDeckDialog()
+            binding.addFilteredDeckButton -> deckPicker.showCreateFilteredDeckDialog()
+            binding.addSharedButton -> deckPicker.openAnkiWebSharedDecks()
+        }
+    }
+
+    private fun openKnowledgeReader() {
+        deckPicker.startActivity(
+            Intent(deckPicker, com.ichi2.anki.knowledge.KnowledgeLibraryActivity::class.java),
+        )
     }
 
     /**

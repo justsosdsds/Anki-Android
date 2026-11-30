@@ -46,6 +46,7 @@ class KnowledgeActivity : AnkiActivity() {
         setContentView(R.layout.activity_knowledge)
 
         titleView = findViewById(R.id.knowledge_title)
+        titleView.isSelected = true
         toolbar = findViewById(R.id.knowledge_toolbar)
         toolbar.setNavigationOnClickListener { finish() }
         toolbar.inflateMenu(R.menu.knowledge_reader_actions)
@@ -188,6 +189,13 @@ class KnowledgeActivity : AnkiActivity() {
             textZoom = prefs.getInt(KEY_ZOOM, 100)
         }
         webView.addJavascriptInterface(Bridge(), "KOS")
+        webView.webChromeClient =
+            object : android.webkit.WebChromeClient() {
+                override fun onConsoleMessage(msg: android.webkit.ConsoleMessage): Boolean {
+                    android.util.Log.i("KOSWeb", "${msg.messageLevel()} ${msg.message()} @${msg.sourceId()}:${msg.lineNumber()}")
+                    return true
+                }
+            }
         webView.webViewClient =
             object : WebViewClient() {
                 override fun onPageFinished(
@@ -234,6 +242,7 @@ class KnowledgeActivity : AnkiActivity() {
         docId = doc.id
         prefs.edit().putLong(KEY_LAST_DOC, doc.id).apply()
         titleView.text = doc.name
+        titleView.isSelected = true
         val payload =
             JSONObject().apply {
                 put("id", doc.id)
@@ -286,6 +295,38 @@ class KnowledgeActivity : AnkiActivity() {
         prefs.edit().putInt(KEY_ZOOM, percent).apply()
         webView.settings.textZoom = percent
         webView.evaluateJavascript("window.setReaderZoom && window.setReaderZoom($percent);", null)
+    }
+
+    private fun showSentenceExtract(
+        docId: Long,
+        text: String,
+        ref: String,
+    ) {
+        val input = android.widget.EditText(this).apply { hint = "写下你的理解（作为标题）" }
+        val pending = android.widget.CheckBox(this)
+        pending.text = "待理解"
+        val layout =
+            android.widget.LinearLayout(this).apply {
+                orientation = android.widget.LinearLayout.VERTICAL
+                setPadding(48, 16, 48, 0)
+                addView(input)
+                addView(pending)
+            }
+        AlertDialog.Builder(this)
+            .setTitle("摘录")
+            .setMessage(text.take(240))
+            .setView(layout)
+            .setPositiveButton("保存") { _, _ ->
+                val title = input.text.toString().trim()
+                if (title.isEmpty()) {
+                    toast("请写下你的理解作为标题")
+                    return@setPositiveButton
+                }
+                val nodeId = store.addNode(null, docId, null, ref, title, text, pending.isChecked)
+                toast(if (nodeId > 0) "已摘录" else "保存失败")
+            }
+            .setNegativeButton("取消", null)
+            .show()
     }
 
     private fun appendExtract(
@@ -378,6 +419,22 @@ class KnowledgeActivity : AnkiActivity() {
         ) {
             appendExtract("extract", id, text, html)
             toast("已抽取 ${text.length} 字（已暂存）")
+        }
+
+        @JavascriptInterface
+        fun tick() {
+            runOnUiThread {
+                webView.performHapticFeedback(android.view.HapticFeedbackConstants.KEYBOARD_TAP)
+            }
+        }
+
+        @JavascriptInterface
+        fun extractSentence(
+            docId: Long,
+            text: String,
+            ref: String,
+        ) {
+            runOnUiThread { showSentenceExtract(docId, text, ref) }
         }
 
         @JavascriptInterface

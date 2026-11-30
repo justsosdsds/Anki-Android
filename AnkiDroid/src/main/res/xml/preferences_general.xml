@@ -15,6 +15,14 @@
     android:title="@string/pref_cat_general"
     android:key="@string/pref_general_screen_key">
         <ListPreference
+            android:defaultValue="decks"
+            android:entries="@array/home_screen_labels"
+            android:entryValues="@array/home_screen_values"
+            android:key="custom_home"
+            android:title="主页"
+            android:summary="打开应用时显示的页面"
+            app:useSimpleSummaryProvider="true"/>
+        <ListPreference
             android:defaultValue="@string/empty_string"
             android:key="@string/pref_language_key"
             android:icon="@drawable/ic_language_black_24dp"

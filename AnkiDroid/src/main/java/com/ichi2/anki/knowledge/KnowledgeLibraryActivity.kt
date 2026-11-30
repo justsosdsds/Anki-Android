@@ -14,6 +14,7 @@ import kotlinx.coroutines.withContext
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -32,6 +33,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -39,6 +41,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -52,6 +55,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -63,7 +67,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import androidx.compose.ui.window.PopupProperties
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.updatePadding
 import com.ichi2.anki.AnkiActivity
+import com.ichi2.anki.R
+import java.io.File
 import java.text.SimpleDateFormat
 import java.time.LocalDate
 import java.util.Date
@@ -78,6 +87,7 @@ class KnowledgeLibraryActivity : AnkiActivity() {
     private val topicsState = mutableStateOf<List<KnowledgeTopic>>(emptyList())
     private val unfiledState = mutableStateOf(0)
     private val docsByTopic = mutableStateOf<Map<Long, List<KnowledgeDocMeta>>>(emptyMap())
+    private val booksByTopic = mutableStateOf<Map<Long, List<KnowledgeBookMeta>>>(emptyMap())
     private val expanded = mutableStateOf<Set<Long>>(emptySet())
     private val showNewTopicState = mutableStateOf(false)
     private val importing = mutableStateOf(false)
@@ -93,10 +103,74 @@ class KnowledgeLibraryActivity : AnkiActivity() {
         super.onCreate(savedInstanceState)
         reload()
         val scheme = libraryColorScheme()
+        val appBarColor =
+            androidx.compose.ui.graphics.Color(
+                themeColor(com.ichi2.anki.common.android.R.attr.appBarColor, scheme.surface.toArgb()),
+            )
+        val appBarTextColor =
+            androidx.compose.ui.graphics.Color(
+                themeColor(com.ichi2.anki.common.android.R.attr.actionBarTextColor, scheme.onSurface.toArgb()),
+            )
         setContent {
             MaterialTheme(colorScheme = scheme) {
-                LibraryScreen()
+                LibraryScreen(appBarColor, appBarTextColor)
             }
+        }
+        installFloatingMenu()
+    }
+
+    private fun installFloatingMenu() {
+        val content = findViewById<android.view.ViewGroup>(android.R.id.content)
+        val overlay = layoutInflater.inflate(R.layout.include_floating_add_button, content, false)
+        val binding = com.ichi2.anki.databinding.IncludeFloatingAddButtonBinding.bind(overlay)
+        configureFloatingButtons(binding)
+        FloatingAddMenuController(this, binding, setOf(R.id.add_stats_button, R.id.add_browser_button)) { view ->
+            handleFloatingAction(view)
+        }
+        content.addView(
+            overlay,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+        )
+        ViewCompat.setOnApplyWindowInsetsListener(overlay) { view, insets ->
+            view.updatePadding(bottom = insets.getInsets(WindowInsetsCompat.Type.systemBars()).bottom)
+            insets
+        }
+        ViewCompat.requestApplyInsets(overlay)
+    }
+
+    private fun configureFloatingButtons(binding: com.ichi2.anki.databinding.IncludeFloatingAddButtonBinding) {
+        binding.fabMain.setText("＋")
+        binding.addStatsButton.visibility = android.view.View.GONE
+        binding.addKnowledgeButton.setText("导入")
+        binding.addKnowledgeButton.setIconResource(R.drawable.ic_file_download_white)
+        binding.addDeckButton.setText("新建主题")
+        binding.addDeckButton.setIconResource(R.drawable.ic_notes)
+        binding.addFilteredDeckButton.setText("牌组")
+        binding.addFilteredDeckButton.setIconResource(R.drawable.ic_list_black)
+        binding.addSharedButton.setText("卡片浏览器")
+        binding.addSharedButton.setIconResource(R.drawable.ic_flashcard_black)
+        binding.addSettingsButton.setText("设置")
+        binding.addSettingsButton.setIconResource(R.drawable.ic_settings_black)
+        binding.addHelpButton.setText("帮助")
+        binding.addHelpButton.setIconResource(R.drawable.ic_help_black)
+    }
+
+    private fun handleFloatingAction(view: android.view.View) {
+        when (view.id) {
+            R.id.add_knowledge_button -> openDocument.launch(arrayOf("*/*"))
+            R.id.add_deck_button -> showNewTopicState.value = true
+            R.id.add_filtered_deck_button ->
+                startActivity(
+                    Intent(this, com.ichi2.anki.DeckPicker::class.java).putExtra("skip_home_redirect", true),
+                )
+            R.id.add_shared_button -> startActivity(Intent(this, com.ichi2.anki.CardBrowser::class.java))
+            R.id.add_settings_button ->
+                startActivity(com.ichi2.anki.preferences.PreferencesActivity.getIntent(this))
+            R.id.add_help_button ->
+                com.ichi2.anki.dialogs.help.HelpDialog
+                    .newHelpInstance()
+                    .show(supportFragmentManager, "help")
         }
     }
 
@@ -132,9 +206,15 @@ class KnowledgeLibraryActivity : AnkiActivity() {
         topicsState.value = topics
         unfiledState.value = store.unfiledCount()
         val map = mutableMapOf<Long, List<KnowledgeDocMeta>>()
+        val books = mutableMapOf<Long, List<KnowledgeBookMeta>>()
         map[0L] = store.docs(0L)
-        topics.forEach { map[it.id] = store.docs(it.id) }
+        books[0L] = store.books(0L)
+        topics.forEach {
+            map[it.id] = store.docs(it.id)
+            books[it.id] = store.books(it.id)
+        }
         docsByTopic.value = map
+        booksByTopic.value = books
         readingTasksState.value = store.readingTasks()
     }
 
@@ -186,31 +266,41 @@ class KnowledgeLibraryActivity : AnkiActivity() {
         startActivity(Intent(this, KnowledgeActivity::class.java).putExtra(KnowledgeActivity.EXTRA_DOC_ID, id))
     }
 
+    private fun openBook(id: Long) {
+        startActivity(Intent(this, EpubReaderActivity::class.java).putExtra(EpubReaderActivity.EXTRA_BOOK_ID, id))
+    }
+
     private fun importTo(uri: Uri, topicId: Long) {
         if (importing.value) return
         importing.value = true
         pendingImport.value = null
         lifecycleScope.launch {
             try {
-                val id = withContext(Dispatchers.IO) {
+                val imported = withContext(Dispatchers.IO) {
                     val mime = contentResolver.getType(uri)
                     val name = queryDisplayName(uri) ?: if (mime == "application/epub+zip") "document.epub" else "document.txt"
                     val format = name.substringAfterLast('.', "").lowercase()
-                    val parts = requireNotNull(contentResolver.openInputStream(uri)) { "无法读取文件" }.use { input ->
-                        if (format == "epub" || mime == "application/epub+zip") {
-                            KnowledgeEpubImporter.read(input, cacheDir, name)
-                        } else {
-                            require(format in setOf("txt", "md", "markdown", "html", "htm")) { "暂不支持此文件类型" }
-                            val content = KnowledgeEpubImporter.readText(input)
-                            require(content.isNotBlank()) { "文档没有正文" }
-                            listOf(KnowledgeEpubImporter.Part(name, format, content))
+                    if (format == "epub" || mime == "application/epub+zip") {
+                        val directory = File(filesDir, "knowledge/books").apply { mkdirs() }
+                        val target = File(directory, "book-${System.currentTimeMillis()}.epub")
+                        requireNotNull(contentResolver.openInputStream(uri)) { "无法读取文件" }.use { input ->
+                            target.outputStream().use { output -> input.copyTo(output) }
                         }
+                        val id = store.addBook(topicId, name, target.absolutePath)
+                        require(id > 0) { "无法保存书籍" }
+                        true to id
+                    } else {
+                        require(format in setOf("txt", "md", "markdown", "html", "htm")) { "暂不支持此文件类型" }
+                        val content = requireNotNull(contentResolver.openInputStream(uri)) { "无法读取文件" }.use {
+                            KnowledgeEpubImporter.readText(it)
+                        }
+                        require(content.isNotBlank()) { "文档没有正文" }
+                        false to store.addImportedParts(topicId, listOf(KnowledgeEpubImporter.Part(name, format, content)))
                     }
-                    store.addImportedParts(topicId, parts)
                 }
                 expanded.value = expanded.value + topicId
                 reload()
-                openDoc(id)
+                if (imported.first) openBook(imported.second) else openDoc(imported.second)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -219,6 +309,12 @@ class KnowledgeLibraryActivity : AnkiActivity() {
                 importing.value = false
             }
         }
+    }
+
+    private fun deleteBook(book: KnowledgeBookMeta) {
+        store.getBook(book.id)?.let { runCatching { File(it.path).delete() } }
+        store.deleteBook(book.id)
+        reload()
     }
 
     private fun queryDisplayName(uri: Uri): String? =
@@ -230,7 +326,10 @@ class KnowledgeLibraryActivity : AnkiActivity() {
 
     @OptIn(ExperimentalMaterial3Api::class)
     @Composable
-    private fun LibraryScreen() {
+    private fun LibraryScreen(
+        appBarColor: androidx.compose.ui.graphics.Color,
+        appBarTextColor: androidx.compose.ui.graphics.Color,
+    ) {
         val topics = topicsState.value
         val unfiled = unfiledState.value
         val docs = docsByTopic.value
@@ -244,25 +343,25 @@ class KnowledgeLibraryActivity : AnkiActivity() {
 
         Scaffold(
             modifier = Modifier.fillMaxSize(),
+            containerColor = MaterialTheme.colorScheme.background,
             contentWindowInsets = WindowInsets.safeDrawing,
             topBar = {
                 TopAppBar(
+                    colors =
+                        TopAppBarDefaults.topAppBarColors(
+                            containerColor = appBarColor,
+                            titleContentColor = appBarTextColor,
+                            navigationIconContentColor = appBarTextColor,
+                            actionIconContentColor = appBarTextColor,
+                        ),
                     title = { Text("增量阅读") },
                     navigationIcon = {
-                        TextButton(onClick = { finish() }) {
-                            Text("返回")
-                        }
-                    },
-                    actions = {
-                        TextButton(onClick = { showQueueState.value = !showQueue }) {
-                            Text(if (showQueue) "资料" else "今日")
-                        }
-                        TextButton(enabled = !importing.value, onClick = { openDocument.launch(arrayOf("*/*")) }) {
-                            Text(if (importing.value) "导入中…" else "导入")
-                        }
-                        TextButton(onClick = { showNewTopicState.value = true }) {
-                            Text("新建")
-                        }
+                        Icon(
+                            painter = painterResource(R.drawable.ic_notes),
+                            contentDescription = null,
+                            tint = appBarTextColor,
+                            modifier = Modifier.padding(start = 16.dp, end = 8.dp),
+                        )
                     },
                 )
             },
@@ -307,6 +406,9 @@ class KnowledgeLibraryActivity : AnkiActivity() {
                     docs[0L].orEmpty().forEach { doc ->
                         DocRow(doc = doc, depth = 0, onMove = { moveDocState.value = doc })
                     }
+                    booksByTopic.value[0L].orEmpty().forEach { book ->
+                        BookRow(book = book, depth = 0)
+                    }
                 }
 
                 items(topics) { topic ->
@@ -322,11 +424,14 @@ class KnowledgeLibraryActivity : AnkiActivity() {
                             docs[topic.id].orEmpty().forEach { doc ->
                                 DocRow(doc = doc, depth = 1, onMove = { moveDocState.value = doc })
                             }
+                            booksByTopic.value[topic.id].orEmpty().forEach { book ->
+                                BookRow(book = book, depth = 1)
+                            }
                         }
                     }
                 }
 
-                if (topics.isEmpty() && docs[0L].isNullOrEmpty()) {
+                if (topics.isEmpty() && docs[0L].isNullOrEmpty() && booksByTopic.value[0L].isNullOrEmpty()) {
                     item { EmptyHint("点右上角「新建」，或直接导入文章") }
                 }
                 }
@@ -482,7 +587,8 @@ class KnowledgeLibraryActivity : AnkiActivity() {
                 Text(
                     title,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier.basicMarquee(iterations = 1, initialDelayMillis = 1200, velocity = 25.dp),
                     fontWeight = FontWeight.SemiBold,
                     style = MaterialTheme.typography.bodyLarge,
                 )
@@ -578,12 +684,14 @@ class KnowledgeLibraryActivity : AnkiActivity() {
                         .weight(1f)
                         .padding(start = (34 * depth).dp, top = 10.dp, bottom = 10.dp),
             ) {
-                Text(
-                    doc.name,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                    Text(
+                        doc.name,
+                        maxLines = 1,
+                        overflow = TextOverflow.Clip,
+                        modifier = Modifier.basicMarquee(iterations = 1, initialDelayMillis = 1200, velocity = 25.dp),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+
                 Text(
                     "${doc.format.uppercase()} · ${formatDate(doc.addedAt)}",
                     style = MaterialTheme.typography.bodySmall,
@@ -610,6 +718,99 @@ class KnowledgeLibraryActivity : AnkiActivity() {
                     TextButton(
                         onClick = {
                             store.renameDoc(doc.id, name.trim().ifEmpty { doc.name })
+                            renameOpen = false
+                            reload()
+                        },
+                    ) {
+                        Text("确定")
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { renameOpen = false }) {
+                        Text("取消")
+                    }
+                },
+            )
+        }
+    }
+
+    @Composable
+    private fun BookRow(
+        book: KnowledgeBookMeta,
+        depth: Int,
+    ) {
+        var menuOpen by remember { mutableStateOf(false) }
+        var renameOpen by remember { mutableStateOf(false) }
+        val context = LocalContext.current
+
+        LaunchedEffect(menuOpen) {
+            if (menuOpen) {
+                androidx.appcompat.app.AlertDialog.Builder(context)
+                    .setTitle(book.name)
+                    .setItems(arrayOf("重命名", "删除")) { _, which ->
+                        menuOpen = false
+                        if (which == 0) {
+                            renameOpen = true
+                        } else {
+                            deleteBook(book)
+                        }
+                    }
+                    .setOnDismissListener { menuOpen = false }
+                    .show()
+            }
+        }
+
+        Row(
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .pointerInput(book.id) {
+                        detectTapGestures(
+                            onTap = { openBook(book.id) },
+                            onLongPress = { menuOpen = true },
+                        )
+                    },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier =
+                    Modifier
+                        .weight(1f)
+                        .padding(start = (34 * depth).dp, top = 10.dp, bottom = 10.dp),
+            ) {
+                Text(
+                    book.name,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                    modifier = Modifier.basicMarquee(iterations = 1, initialDelayMillis = 1200, velocity = 25.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "EPUB · ${(book.fraction * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        HorizontalDivider()
+
+        if (renameOpen) {
+            var name by remember { mutableStateOf(book.name) }
+            AlertDialog(
+                onDismissRequest = { renameOpen = false },
+                title = { Text("重命名书籍") },
+                text = {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        singleLine = true,
+                        label = { Text("名称") },
+                    )
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            store.renameBook(book.id, name.trim().ifEmpty { book.name })
                             renameOpen = false
                             reload()
                         },

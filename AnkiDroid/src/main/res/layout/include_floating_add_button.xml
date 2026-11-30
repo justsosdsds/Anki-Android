@@ -27,6 +27,66 @@
         >
 
             <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+                android:id="@+id/add_help_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                style="@style/Widget.Material3.ExtendedFloatingActionButton.Secondary"
+                android:layout_margin="8dp"
+                android:text="帮助"
+                android:contentDescription="帮助"
+                android:focusable="true"
+                android:clickable="true"
+                android:visibility="gone"
+                tools:visibility="visible"
+                />
+
+            <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+                android:id="@+id/add_settings_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                style="@style/Widget.Material3.ExtendedFloatingActionButton.Secondary"
+                android:layout_margin="8dp"
+                android:text="设置"
+                android:contentDescription="设置"
+                android:focusable="true"
+                android:clickable="true"
+                android:visibility="gone"
+                tools:visibility="visible"
+                />
+
+            <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+                android:id="@+id/add_stats_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                style="@style/Widget.Material3.ExtendedFloatingActionButton.Secondary"
+                android:layout_margin="8dp"
+                android:text="统计"
+                android:contentDescription="统计"
+                android:focusable="true"
+                android:clickable="true"
+                android:visibility="gone"
+                tools:visibility="visible"
+                />
+
+            <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
+                android:id="@+id/add_browser_button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                style="@style/Widget.Material3.ExtendedFloatingActionButton.Secondary"
+                android:layout_margin="8dp"
+                android:text="卡片浏览器"
+                android:contentDescription="卡片浏览器"
+                android:focusable="true"
+                android:clickable="true"
+                android:visibility="gone"
+                tools:visibility="visible"
+                />
+
+            <com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton
                 android:id="@+id/add_shared_button"
                 android:layout_gravity="end"
                 style="@style/Widget.Material3.ExtendedFloatingActionButton.Secondary"

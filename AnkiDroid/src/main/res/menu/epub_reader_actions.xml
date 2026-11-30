@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<menu xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto">
+    <item
+        android:id="@+id/action_epub_toc"
+        android:title="目录"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_epub_nodes"
+        android:title="摘录列表"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_epub_extract"
+        android:title="摘录"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_epub_flow"
+        android:title="翻页模式"
+        app:showAsAction="never" />
+    <item
+        android:id="@+id/action_epub_font"
+        android:title="字号"
+        app:showAsAction="never" />
+</menu>

@@ -25,6 +25,8 @@
             android:maxLines="1"
             android:singleLine="true"
             android:ellipsize="end"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
             android:text="增量阅读"
             android:textColor="?attr/actionBarTextColor"
             android:textSize="20sp" />

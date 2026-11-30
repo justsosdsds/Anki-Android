@@ -32,6 +32,44 @@ data class KnowledgeDocMeta(
     val addedAt: Long,
 )
 
+data class KnowledgeBook(
+    val id: Long,
+    val topicId: Long,
+    val name: String,
+    val path: String,
+    val addedAt: Long,
+    val cfi: String?,
+    val fraction: Double,
+)
+
+data class KnowledgeBookMeta(
+    val id: Long,
+    val topicId: Long,
+    val name: String,
+    val addedAt: Long,
+    val fraction: Double,
+)
+
+data class KnowledgeNode(
+    val id: Long,
+    val bookId: Long?,
+    val docId: Long?,
+    val parentId: Long?,
+    val cfi: String?,
+    val title: String,
+    val body: String,
+    val pending: Boolean,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+data class NodeHistory(
+    val id: Long,
+    val nodeId: Long,
+    val title: String,
+    val createdAt: Long,
+)
+
 class KnowledgeStore(
     context: Context,
 ) : SQLiteOpenHelper(context.applicationContext, DB_NAME, null, DB_VERSION) {
@@ -68,6 +106,53 @@ class KnowledgeStore(
             )
             """.trimIndent(),
         )
+        createV4Tables(db)
+    }
+
+    private fun createV4Tables(db: SQLiteDatabase) {
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS books (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                topic_id INTEGER NOT NULL DEFAULT 0,
+                name TEXT NOT NULL,
+                path TEXT NOT NULL,
+                added_at INTEGER NOT NULL,
+                cfi TEXT,
+                fraction REAL NOT NULL DEFAULT 0
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS nodes (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                book_id INTEGER,
+                doc_id INTEGER,
+                parent_id INTEGER,
+                cfi TEXT,
+                title TEXT NOT NULL,
+                body TEXT NOT NULL,
+                pending INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL(
+            """
+            CREATE TABLE IF NOT EXISTS node_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                node_id INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                created_at INTEGER NOT NULL
+            )
+            """.trimIndent(),
+        )
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_nodes_parent ON nodes(parent_id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_nodes_book ON nodes(book_id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_nodes_doc ON nodes(doc_id)")
+        db.execSQL("CREATE INDEX IF NOT EXISTS idx_history_node ON node_history(node_id)")
     }
 
     override fun onUpgrade(
@@ -100,6 +185,9 @@ class KnowledgeStore(
                 "answered_day INTEGER",
             ).forEach { db.execSQL("ALTER TABLE docs ADD COLUMN $it") }
             db.execSQL("UPDATE docs SET due_day = ?", arrayOf<Any>(LocalDate.now().toEpochDay()))
+        }
+        if (oldVersion < 4) {
+            createV4Tables(db)
         }
     }
 
@@ -396,9 +484,245 @@ class KnowledgeStore(
         }
     }
 
+    fun addBook(
+        topicId: Long,
+        name: String,
+        path: String,
+    ): Long =
+        writableDatabase.insert(
+            "books",
+            null,
+            ContentValues().apply {
+                put("topic_id", topicId)
+                put("name", name)
+                put("path", path)
+                put("added_at", System.currentTimeMillis())
+            },
+        )
+
+    fun books(topicId: Long): List<KnowledgeBookMeta> {
+        val result = mutableListOf<KnowledgeBookMeta>()
+        readableDatabase
+            .query(
+                "books",
+                arrayOf("id", "topic_id", "name", "added_at", "fraction"),
+                "topic_id = ?",
+                arrayOf(topicId.toString()),
+                null,
+                null,
+                "added_at DESC, id DESC",
+            ).use { cursor ->
+                while (cursor.moveToNext()) {
+                    result.add(
+                        KnowledgeBookMeta(
+                            cursor.getLong(0),
+                            cursor.getLong(1),
+                            cursor.getString(2),
+                            cursor.getLong(3),
+                            cursor.getDouble(4),
+                        ),
+                    )
+                }
+            }
+        return result
+    }
+
+    fun getBook(id: Long): KnowledgeBook? {
+        readableDatabase
+            .query(
+                "books",
+                arrayOf("id", "topic_id", "name", "path", "added_at", "cfi", "fraction"),
+                "id = ?",
+                arrayOf(id.toString()),
+                null,
+                null,
+                null,
+            ).use { cursor ->
+                if (cursor.moveToFirst()) {
+                    return KnowledgeBook(
+                        cursor.getLong(0),
+                        cursor.getLong(1),
+                        cursor.getString(2),
+                        cursor.getString(3),
+                        cursor.getLong(4),
+                        if (cursor.isNull(5)) null else cursor.getString(5),
+                        cursor.getDouble(6),
+                    )
+                }
+            }
+        return null
+    }
+
+    fun updateBookProgress(
+        id: Long,
+        cfi: String?,
+        fraction: Double,
+    ) {
+        writableDatabase.execSQL(
+            "UPDATE books SET cfi = ?, fraction = ? WHERE id = ?",
+            arrayOf<Any?>(cfi, fraction, id),
+        )
+    }
+
+    fun moveBook(
+        id: Long,
+        topicId: Long,
+    ) {
+        writableDatabase.execSQL("UPDATE books SET topic_id = ? WHERE id = ?", arrayOf<Any>(topicId, id))
+    }
+
+    fun deleteBook(id: Long) {
+        writableDatabase.delete("books", "id = ?", arrayOf(id.toString()))
+    }
+
+    fun renameBook(
+        id: Long,
+        name: String,
+    ) {
+        writableDatabase.execSQL("UPDATE books SET name = ? WHERE id = ?", arrayOf<Any>(name, id))
+    }
+
+    fun bookCount(topicId: Long): Int {
+        readableDatabase.rawQuery("SELECT COUNT(*) FROM books WHERE topic_id = ?", arrayOf(topicId.toString())).use {
+            return if (it.moveToFirst()) it.getInt(0) else 0
+        }
+    }
+
+    fun addNode(
+        bookId: Long?,
+        docId: Long?,
+        parentId: Long?,
+        cfi: String?,
+        title: String,
+        body: String,
+        pending: Boolean,
+    ): Long {
+        val now = System.currentTimeMillis()
+        val id =
+            writableDatabase.insert(
+                "nodes",
+                null,
+                ContentValues().apply {
+                    if (bookId == null) putNull("book_id") else put("book_id", bookId)
+                    if (docId == null) putNull("doc_id") else put("doc_id", docId)
+                    if (parentId == null) putNull("parent_id") else put("parent_id", parentId)
+                    if (cfi == null) putNull("cfi") else put("cfi", cfi)
+                    put("title", title)
+                    put("body", body)
+                    put("pending", if (pending) 1 else 0)
+                    put("created_at", now)
+                    put("updated_at", now)
+                },
+            )
+        if (id > 0) {
+            writableDatabase.insert(
+                "node_history",
+                null,
+                ContentValues().apply {
+                    put("node_id", id)
+                    put("title", title)
+                    put("created_at", now)
+                },
+            )
+        }
+        return id
+    }
+
+    private fun nodeFrom(cursor: android.database.Cursor): KnowledgeNode =
+        KnowledgeNode(
+            cursor.getLong(0),
+            if (cursor.isNull(1)) null else cursor.getLong(1),
+            if (cursor.isNull(2)) null else cursor.getLong(2),
+            if (cursor.isNull(3)) null else cursor.getLong(3),
+            if (cursor.isNull(4)) null else cursor.getString(4),
+            cursor.getString(5),
+            cursor.getString(6),
+            cursor.getInt(7) != 0,
+            cursor.getLong(8),
+            cursor.getLong(9),
+        )
+
+    fun nodesFor(
+        bookId: Long?,
+        docId: Long?,
+    ): List<KnowledgeNode> {
+        val result = mutableListOf<KnowledgeNode>()
+        val where: String
+        val args: Array<String>
+        if (bookId != null) {
+            where = "book_id = ?"
+            args = arrayOf(bookId.toString())
+        } else {
+            where = "doc_id = ?"
+            args = arrayOf((docId ?: -1L).toString())
+        }
+        readableDatabase
+            .query(
+                "nodes",
+                arrayOf("id", "book_id", "doc_id", "parent_id", "cfi", "title", "body", "pending", "created_at", "updated_at"),
+                where,
+                args,
+                null,
+                null,
+                "created_at ASC, id ASC",
+            ).use { cursor ->
+                while (cursor.moveToNext()) result.add(nodeFrom(cursor))
+            }
+        return result
+    }
+
+    fun node(id: Long): KnowledgeNode? {
+        readableDatabase
+            .query(
+                "nodes",
+                arrayOf("id", "book_id", "doc_id", "parent_id", "cfi", "title", "body", "pending", "created_at", "updated_at"),
+                "id = ?",
+                arrayOf(id.toString()),
+                null,
+                null,
+                null,
+            ).use { if (it.moveToFirst()) return nodeFrom(it) }
+        return null
+    }
+
+    fun updateNodeUnderstanding(
+        id: Long,
+        title: String,
+    ) {
+        val now = System.currentTimeMillis()
+        writableDatabase.update("nodes", ContentValues().apply { put("title", title); put("updated_at", now) }, "id = ?", arrayOf(id.toString()))
+        writableDatabase.insert(
+            "node_history",
+            null,
+            ContentValues().apply {
+                put("node_id", id)
+                put("title", title)
+                put("created_at", now)
+            },
+        )
+    }
+
+    fun nodeHistory(id: Long): List<NodeHistory> {
+        val result = mutableListOf<NodeHistory>()
+        readableDatabase
+            .query("node_history", arrayOf("id", "node_id", "title", "created_at"), "node_id = ?", arrayOf(id.toString()), null, null, "created_at ASC, id ASC")
+            .use { cursor ->
+                while (cursor.moveToNext()) {
+                    result.add(NodeHistory(cursor.getLong(0), cursor.getLong(1), cursor.getString(2), cursor.getLong(3)))
+                }
+            }
+        return result
+    }
+
+    fun deleteNode(id: Long) {
+        writableDatabase.delete("node_history", "node_id = ?", arrayOf(id.toString()))
+        writableDatabase.delete("nodes", "parent_id = ?", arrayOf(id.toString()))
+        writableDatabase.delete("nodes", "id = ?", arrayOf(id.toString()))
+    }
+
     private companion object {
         const val DB_NAME = "knowledge_docs.db"
-        const val DB_VERSION = 3
+        const val DB_VERSION = 4
     }
 }
 

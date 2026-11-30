@@ -264,6 +264,10 @@
             android:name="com.ichi2.anki.knowledge.SourceEditorActivity"
             android:exported="false"
             android:configChanges="keyboardHidden|orientation|screenSize" />
+        <activity
+            android:name="com.ichi2.anki.knowledge.EpubReaderActivity"
+            android:exported="false"
+            android:configChanges="keyboardHidden|orientation|screenSize" />
         <activity-alias
             android:name="com.ichi2.anki.knowledge.KnowledgeExtractAction"
             android:label="抽取"

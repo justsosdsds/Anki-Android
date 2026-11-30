@@ -69,6 +69,24 @@
         #sel-bar button.primary { background: var(--accent); color: #fff; }
         #sel-bar button.ghost { color: var(--accent); }
         #sel-count { color: var(--dim); font-size: 11px; padding: 0 4px; }
+
+        #sent-bar {
+            position: fixed; display: none; gap: 6px; align-items: center;
+            background: var(--chip); border: 1px solid var(--border); border-radius: 14px;
+            padding: 5px; box-shadow: 0 8px 28px rgba(0,0,0,.28);
+            z-index: 100; max-width: calc(100vw - 20px);
+            animation: kos-pop .12s ease-out;
+        }
+        #sent-bar button {
+            appearance: none; border: 0; border-radius: 10px;
+            background: transparent; color: var(--accent);
+            font: 600 13px/1 -apple-system, "Noto Sans SC", sans-serif;
+            padding: 9px 12px; white-space: nowrap;
+        }
+        #sent-bar #btn-sent-extract { background: var(--accent); color: #fff; }
+        .s { -webkit-tap-highlight-color: transparent; }
+        .s:active { background: rgba(88,166,255,.25); border-radius: 3px; }
+        .s.sel { background: rgba(88,166,255,.28); border-radius: 3px; }
         #toast {
             position: fixed; left: 50%; bottom: 84px; transform: translateX(-50%);
             background: rgba(0,0,0,.82); color: #fff; padding: 10px 16px; border-radius: 10px;
@@ -108,6 +126,10 @@
     <button id="btn-del" class="ghost">删除</button>
 </div>
 <iframe id="doc-frame"></iframe>
+<div id="sent-bar">
+    <button id="btn-sent-extract">摘录本句</button>
+    <button id="btn-sent-cancel" class="ghost">取消</button>
+</div>
 <div id="toast"></div>
 <script src="reader.js"></script>
 </body>

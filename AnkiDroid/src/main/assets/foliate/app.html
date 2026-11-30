@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+    <title>EPUB</title>
+    <script>
+        window.addEventListener('error', function (e) {
+            console.error('KOS_ERR', e.message, e.filename, e.lineno);
+        });
+        window.addEventListener('unhandledrejection', function (e) {
+            var r = e.reason;
+            console.error('KOS_REJ', r && r.message ? r.message : String(r));
+        });
+    </script>
+    <style>
+        :root {
+            --bg: #ffffff; --fg: #1f2328; --dim: #6e7781; --accent: #0969da;
+            --chip: #f6f8fa; --border: #d0d7de;
+        }
+        html.night {
+            --bg: #0d1117; --fg: #e6edf3; --dim: #8b949e; --accent: #58a6ff;
+            --chip: #161b22; --border: #30363d;
+        }
+        html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); }
+        foliate-view { display: block; height: 100%; }
+        #status { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+                  color: var(--dim); font: 14px -apple-system, "Noto Sans SC", sans-serif; }
+        #action-bar {
+            position: fixed; display: none; gap: 6px; align-items: center;
+            background: var(--chip); border: 1px solid var(--border); border-radius: 14px;
+            padding: 5px; box-shadow: 0 8px 28px rgba(0,0,0,.28);
+            z-index: 99; max-width: calc(100vw - 20px);
+            animation: kos-pop .12s ease-out;
+        }
+        @keyframes kos-pop { from { opacity: 0; transform: translateY(4px) scale(.96); } to { opacity: 1; transform: none; } }
+        #action-bar button {
+            appearance: none; border: 0; border-radius: 10px;
+            background: transparent; color: var(--accent);
+            font: 600 13px/1 -apple-system, "Noto Sans SC", sans-serif;
+            padding: 9px 12px; white-space: nowrap;
+        }
+        #action-bar #btn-extract { background: var(--accent); color: #fff; }
+        #sel-count { color: var(--dim); font-size: 11px; padding: 0 4px; }
+    </style>
+</head>
+<body>
+<foliate-view id="view"></foliate-view>
+<div id="action-bar"><span id="sel-count">0 字</span><button id="btn-extract">摘录</button></div>
+<div id="status">正在加载…</div>
+<script type="module" src="app.js"></script>
+</body>
+</html>
